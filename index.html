@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Lecteur Flipbook - Version Standard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;900&display=swap');
+        
+        :root {
+            --night-bg: #020617;
+            --night-glass: rgba(15, 23, 42, 0.75);
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: var(--night-bg); 
+            margin: 0; 
+            overflow: hidden; 
+            color: white; 
+            cursor: default; 
+            -webkit-tap-highlight-color: transparent;
+            touch-action: none; 
+        }
+        
+        .viewport { 
+            position: relative; 
+            width: 100vw; 
+            height: 100vh; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            background: radial-gradient(circle at center, #0f172a 0%, #020617 100%); 
+            overflow: hidden;
+            touch-action: none;
+        }
+        
+        #mainImg { 
+            max-width: 90vw; 
+            max-height: 80vh; 
+            object-fit: contain; 
+            border-radius: 4px;
+            box-shadow: 0 0 100px rgba(0,0,0,0.8);
+            transition: transform 0.15s ease-out;
+            user-select: none;
+            -webkit-user-drag: none;
+            cursor: grab;
+            display: block;
+            will-change: transform;
+            touch-action: none; 
+        }
+        #mainImg:active { cursor: grabbing; }
+
+        .img-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+
+        #audioStatusIcon {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.8);
+            pointer-events: none;
+            z-index: 2000;
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            background: rgba(30, 64, 175, 0.6);
+            backdrop-filter: blur(12px);
+            padding: 25px;
+            border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        #audioStatusIcon.visible { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+        .glass { background: var(--night-glass); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.1); }
+        
+        .ui-fade { transition: opacity 0.5s ease, transform 0.5s ease; opacity: 1; pointer-events: auto; }
+        .ui-hidden { opacity: 0 !important; transform: translateY(15px) !important; pointer-events: none !important; }
+        .ui-hidden-top { opacity: 0 !important; transform: translateY(-15px) !important; pointer-events: none !important; }
+
+        #dropZone { position: fixed; inset: 0; background: var(--night-bg); z-index: 10000; display: flex; align-items: center; justify-content: center; }
+        
+        .loader { border: 4px solid rgba(255,255,255,0.1); border-top: 4px solid #3b82f6; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .btn-ctrl { 
+            padding: 0.75rem;
+            border-radius: 0.75rem;
+            color: white;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-ctrl:hover { background-color: rgba(255,255,255,0.1); }
+        .btn-exit { background-color: rgba(239, 68, 68, 0.1); color: #f87171; }
+        .btn-exit:hover { background-color: rgba(239, 68, 68, 0.2); }
+    </style>
+</head>
+<body>
+
+    <div id="dropZone">
+        <div class="max-w-md w-full p-10 rounded-[2.5rem] glass text-center border border-blue-500/20 shadow-2xl mx-4">
+            <div class="mb-6 inline-flex p-5 bg-blue-600/20 rounded-full text-blue-400">
+                <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4.5v15m7.5-7.5h-15" stroke-width="2" stroke-linecap="round"></path></svg>
+            </div>
+            <h2 class="text-2xl font-black mb-2 uppercase tracking-tighter text-white">Flipbook Pro</h2>
+            <p class="text-slate-400 mb-8 text-sm">Ouvrez votre fichier de projet JSON</p>
+            <input type="file" id="fileIn" accept=".json" class="hidden">
+            <button onclick="document.getElementById('fileIn').click()" class="w-full py-4 bg-blue-700 hover:bg-blue-600 text-white rounded-xl font-black uppercase tracking-widest transition-all shadow-xl active:scale-95 shadow-blue-900/30">Choisir un fichier</button>
+        </div>
+    </div>
+
+    <div class="viewport" id="viewport">
+        <div class="img-container">
+            <img id="mainImg" src="" draggable="false" class="hidden" style="pointer-events: auto;">
+            <div id="loadingIndicator" class="loader hidden"></div>
+        </div>
+    </div>
+
+    <div id="audioStatusIcon">
+        <div id="iconPause" class="hidden text-white"><svg class="w-12 h-12" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></div>
+        <div id="iconPlay" class="hidden text-white"><svg class="w-14 h-14" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    </div>
+
+    <!-- UI - Barre de Navigation Supérieure -->
+    <div id="uiTop" class="fixed top-4 left-0 right-0 px-4 flex justify-between items-start z-[500] pointer-events-none ui-fade ui-hidden-top">
+        <!-- Infos Projet -->
+        <div class="px-4 py-2 glass rounded-xl pointer-events-auto shadow-xl border-l-4 border-l-blue-600 max-w-[40%]">
+            <h1 id="bookTitle" class="text-xs font-black uppercase tracking-tight text-white truncate">Titre</h1>
+            <p id="pageCount" class="text-blue-400 font-mono text-[8px] font-bold mt-0.5 tracking-widest uppercase opacity-80">Page -- / --</p>
+        </div>
+
+        <!-- Groupe de Boutons -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <!-- Contrôles Zoom & Plein écran -->
+            <div class="flex items-center glass p-1 rounded-xl shadow-lg border border-white/5">
+                <button onclick="manualZoom(1.4)" class="btn-ctrl" title="Zoomer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" stroke-width="2" stroke-linecap="round"></path></svg>
+                </button>
+                <button onclick="resetZoomVisual()" class="btn-ctrl" title="Réinitialiser">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-width="2" stroke-linecap="round"></path></svg>
+                </button>
+                <div class="w-px h-4 bg-white/10 mx-1"></div>
+                <button onclick="toggleFS()" class="btn-ctrl" title="Plein écran">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" stroke-width="2" stroke-linecap="round"></path></svg>
+                </button>
+            </div>
+
+            <!-- Sortie -->
+            <button onclick="closeReader()" class="btn-ctrl btn-exit glass shadow-lg border border-red-500/10" title="Quitter">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
+        </div>
+    </div>
+
+    <div id="uiBottom" class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[500] pointer-events-none ui-fade ui-hidden">
+        <div class="flex items-center gap-12 glass px-10 py-4 rounded-full pointer-events-auto shadow-2xl border border-white/5">
+            <button onclick="changePage(-1)" class="p-2 text-white/40 hover:text-blue-400 transition-all hover:scale-125"><svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M15 19l-7-7 7-7" stroke-width="4" stroke-linecap="round"></path></svg></button>
+            <div class="w-px h-8 bg-white/10"></div>
+            <button onclick="changePage(1)" class="p-2 text-white/40 hover:text-blue-400 transition-all hover:scale-125"><svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-width="4" stroke-linecap="round"></path></svg></button>
+        </div>
+    </div>
+
+    <audio id="audio"></audio>
+
+    <script>
+        let DATA = null, cur = 0, uiTimer, isUIVisible = false;
+        let zS = { s: 1, x: 0, y: 0, isDragging: false, lx: 0, ly: 0 };
+        const player = document.getElementById('audio');
+        const mainImg = document.getElementById('mainImg');
+        const loader = document.getElementById('loadingIndicator');
+
+        function showUI() {
+            const wasVisible = isUIVisible;
+            document.getElementById('uiTop').classList.remove('ui-hidden-top');
+            document.getElementById('uiBottom').classList.remove('ui-hidden');
+            document.body.style.cursor = 'default';
+            isUIVisible = true;
+            clearTimeout(uiTimer);
+            uiTimer = setTimeout(hideUI, 4000); 
+            return wasVisible;
+        }
+
+        function hideUI() {
+            if (DATA && !zS.isDragging && zS.s <= 1.05) {
+                document.getElementById('uiTop').classList.add('ui-hidden-top');
+                document.getElementById('uiBottom').classList.add('ui-hidden');
+                document.body.style.cursor = 'none';
+                isUIVisible = false;
+            }
+        }
+
+        window.addEventListener('mousemove', () => { if(!zS.isDragging) showUI(); });
+
+        document.getElementById('fileIn').onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const r = new FileReader();
+            r.onload = (ev) => {
+                try {
+                    DATA = JSON.parse(ev.target.result);
+                    init();
+                } catch(err) { alert("Format JSON invalide."); }
+            };
+            r.readAsText(file);
+        };
+
+        function init() {
+            document.getElementById('dropZone').style.display = 'none';
+            document.getElementById('bookTitle').innerText = DATA.title || "Projet";
+            render(0);
+            showUI();
+        }
+
+        function render(idx, autoPlay = true) {
+            cur = Math.max(0, Math.min(idx, DATA.pages.length - 1));
+            resetZoomVisual(); 
+            mainImg.classList.add('hidden');
+            loader.classList.remove('hidden');
+            mainImg.onload = () => { mainImg.classList.remove('hidden'); loader.classList.add('hidden'); };
+            mainImg.src = DATA.pages[cur].img;
+            if (DATA.pages[cur].audio) {
+                player.src = DATA.pages[cur].audio;
+                if(autoPlay) player.play().catch(() => {});
+            }
+            document.getElementById('pageCount').innerText = `PAGE ${cur + 1} / ${DATA.pages.length}`;
+        }
+
+        function changePage(dir) { if (DATA) render(cur + dir); }
+        
+        player.onended = () => {
+            if (cur < DATA.pages.length - 1) changePage(1);
+            else { render(0, false); player.pause(); player.currentTime = 0; }
+        };
+
+        function toggleAudio() {
+            if (!DATA) return;
+            const status = document.getElementById('audioStatusIcon');
+            if (player.paused) {
+                player.play();
+                document.getElementById('iconPlay').classList.remove('hidden');
+                document.getElementById('iconPause').classList.add('hidden');
+                status.classList.add('visible');
+                setTimeout(() => status.classList.remove('visible'), 700);
+            } else {
+                player.pause();
+                document.getElementById('iconPause').classList.remove('hidden');
+                document.getElementById('iconPlay').classList.add('hidden');
+                status.classList.add('visible');
+            }
+        }
+
+        function resetZoomVisual() {
+            mainImg.style.transition = "transform 0.4s cubic-bezier(0.19, 1, 0.22, 1)";
+            zS = { s: 1, x: 0, y: 0, isDragging: false, lx: 0, ly: 0 };
+            updateTransform();
+            setTimeout(() => { mainImg.style.transition = "transform 0.1s ease-out"; }, 400);
+        }
+
+        function manualZoom(factor) {
+            zS.s = Math.min(Math.max(1, zS.s * factor), 8);
+            if (zS.s <= 1.01) resetZoomVisual();
+            else updateTransform();
+            showUI();
+        }
+
+        function updateTransform() {
+            mainImg.style.transform = `translate(${zS.x}px, ${zS.y}px) scale(${zS.s})`;
+        }
+
+        function closeReader() {
+            player.pause(); player.src = ""; DATA = null; cur = 0;
+            document.getElementById('dropZone').style.display = 'flex';
+            document.getElementById('fileIn').value = "";
+            mainImg.classList.add('hidden');
+            document.getElementById('uiTop').classList.add('ui-hidden-top');
+            document.getElementById('uiBottom').classList.add('ui-hidden');
+        }
+
+        mainImg.onclick = () => { if (showUI() && zS.s <= 1.1) toggleAudio(); };
+
+        // ZOOM UNIVERSELLE (Chrome, Edge, Firefox)
+        window.addEventListener('wheel', (e) => {
+            if (!DATA) return;
+            e.preventDefault();
+            const speed = 0.003;
+            const delta = -e.deltaY;
+            zS.s = Math.min(Math.max(1, zS.s + delta * speed), 8);
+            if (zS.s <= 1) resetZoomVisual();
+            else updateTransform();
+            showUI();
+        }, { passive: false });
+
+        // DRAG AVEC POINTER EVENTS
+        mainImg.addEventListener('pointerdown', (e) => {
+            if (zS.s <= 1.05) return;
+            zS.isDragging = true;
+            zS.lx = e.clientX; zS.ly = e.clientY;
+            mainImg.setPointerCapture(e.pointerId);
+            mainImg.style.transition = "none";
+        });
+
+        mainImg.addEventListener('pointermove', (e) => {
+            if (!zS.isDragging) return;
+            zS.x += e.clientX - zS.lx;
+            zS.y += e.clientY - zS.ly;
+            zS.lx = e.clientX; zS.ly = e.clientY;
+            updateTransform();
+        });
+
+        const endDrag = (e) => {
+            zS.isDragging = false;
+            mainImg.releasePointerCapture(e.pointerId);
+            mainImg.style.transition = "transform 0.1s ease-out";
+        };
+
+        mainImg.addEventListener('pointerup', endDrag);
+        mainImg.addEventListener('pointercancel', endDrag);
+
+        function toggleFS() {
+            if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+            else if (document.exitFullscreen) document.exitFullscreen().catch(()=>{});
+        }
+
+        document.onkeydown = (e) => {
+            if (!DATA) return;
+            showUI();
+            if (e.key === "ArrowRight") changePage(1);
+            if (e.key === "ArrowLeft") changePage(-1);
+            if (e.key === " " || e.key === "k") toggleAudio();
+            if (e.key === "+" || e.key === "=") manualZoom(1.3);
+            if (e.key === "-" || e.key === "_") manualZoom(0.7);
+            if (e.key === "Escape") zS.s > 1.05 ? resetZoomVisual() : closeReader();
+        };
+    </script>
+</body>
+</html>
+
